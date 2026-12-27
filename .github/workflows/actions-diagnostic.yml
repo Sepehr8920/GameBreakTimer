@@ -5,17 +5,17 @@ on:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   smoke-test:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Confirm checkout and runner
+      - name: Confirm Windows runner can start without external actions
+        shell: pwsh
         run: |
-          echo "Checkout succeeded"
-          test -f .github/workflows/build-windows.yml
+          Write-Output "Windows runner started successfully."
+          Write-Output "Python:"
+          py -3.12 --version
+          Write-Output "Git:"
+          git --version
