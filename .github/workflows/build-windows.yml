@@ -29,29 +29,34 @@ jobs:
             }
           }
 
-      - name: Package extracted source for safe editing
-        shell: pwsh
-        run: |
-          Compress-Archive -Path main.py, requirements.txt, assets, sounds -DestinationPath GameBreakTimer-Source.zip -Force
-
-      - name: Upload source snapshot
-        uses: actions/upload-artifact@v4
-        with:
-          name: GameBreakTimer-Source
-          path: GameBreakTimer-Source.zip
-          if-no-files-found: error
-          retention-days: 7
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
           architecture: 'x64'
+      
+      - name: Apply visual identity refresh
+        shell: pwsh
+        run: python apply_visual_refresh.py
+
+      - name: Package Game Break Timer 0.3.0 source
+        shell: pwsh
+        run: |
+          Compress-Archive -Path *.py, *.ps1, *.bat, *.vbs, *.txt, *.toml, README.md, assets, tools, sounds -DestinationPath GameBreakTimer-Source.zip -Force
+
+      - name: Upload source snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameBreakTimer-Source-0.3.0
+          path: GameBreakTimer-Source.zip
+          if-no-files-found: error
+          retention-days: 7
+
 
       - name: Verify source layout
         shell: pwsh
         run: |
-          foreach ($item in @('main.py', 'requirements.txt', 'assets/eye.ico', 'sounds')) {
+          foreach ($item in @('main.py', 'requirements.txt', 'assets/gamebreak.ico', 'sounds')) {
             if (-not (Test-Path $item)) { throw "Required project item is missing: $item" }
           }
 
@@ -68,7 +73,7 @@ jobs:
       - name: Build one-file executable
         shell: pwsh
         run: |
-          python -m nuitka main.py --onefile --enable-plugin=pyside6 --follow-imports --output-dir=deployment --output-filename=GameBreakTimer.exe --windows-console-mode=disable --noinclude-qt-translations --include-data-dir=sounds=sounds --include-data-file=assets/eye.ico=assets/eye.ico --windows-icon-from-ico=assets/eye.ico --include-qt-plugins=sensible,multimedia --msvc=latest --low-memory --jobs=1 --assume-yes-for-downloads
+          python -m nuitka main.py --onefile --enable-plugin=pyside6 --follow-imports --output-dir=deployment --output-filename=GameBreakTimer.exe --windows-console-mode=disable --noinclude-qt-translations --include-data-dir=sounds=sounds --include-data-file=assets/gamebreak.ico=assets/gamebreak.ico --windows-icon-from-ico=assets/gamebreak.ico --include-qt-plugins=sensible,multimedia --msvc=latest --low-memory --jobs=1 --assume-yes-for-downloads
 
       - name: Upload executable
         uses: actions/upload-artifact@v4
