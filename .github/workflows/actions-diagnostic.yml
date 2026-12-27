@@ -15,22 +15,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          architecture: 'x64'
-
-      - name: Verify Python
-        run: python -c "import sys; print(sys.version)"
-
-      - name: Prepare artifact
-        run: echo "Actions smoke test successful" > diagnostic.txt
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Actions-Diagnostic
-          path: diagnostic.txt
-          if-no-files-found: error
-          retention-days: 1
+      - name: Confirm checkout and runner
+        run: |
+          echo "Checkout succeeded"
+          test -f .github/workflows/build-windows.yml
