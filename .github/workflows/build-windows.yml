@@ -2,7 +2,7 @@ name: Build Windows EXE
 
 on:
   push:
-    branches: [main]
+    branches: [main, ui-refresh]
   workflow_dispatch:
 
 permissions:
@@ -28,6 +28,19 @@ jobs:
               Copy-Item -LiteralPath $_.FullName -Destination (Get-Location).Path -Recurse -Force
             }
           }
+
+      - name: Package extracted source for safe editing
+        shell: pwsh
+        run: |
+          Compress-Archive -Path main.py, requirements.txt, assets, sounds -DestinationPath GameBreakTimer-Source.zip -Force
+
+      - name: Upload source snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameBreakTimer-Source
+          path: GameBreakTimer-Source.zip
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Set up Python
         uses: actions/setup-python@v5
