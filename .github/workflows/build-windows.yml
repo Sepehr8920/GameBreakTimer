@@ -3,82 +3,154 @@ name: Build Windows EXE
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '.github/workflows/actions-diagnostic.yml'
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
     runs-on: windows-latest
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
+      - name: Clone private repository with the preinstalled GitHub CLI
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh auth setup-git
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub CLI authentication setup failed.' }
 
-      - name: Extract project archive when supplied
+          $source = Join-Path $env:RUNNER_TEMP 'GameBreakTimer-source'
+          if (Test-Path $source) { Remove-Item -LiteralPath $source -Recurse -Force }
+
+          gh repo clone $env:GITHUB_REPOSITORY $source
+          if ($LASTEXITCODE -ne 0) { throw 'Could not clone the private repository.' }
+
+          git -C $source checkout $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check out the workflow commit.' }
+
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "GAMEBREAK_SOURCE=$source"
+
+      - name: Extract the original project snapshot
         shell: pwsh
         run: |
-          if (Test-Path 'GameBreakTimer_0.2.0.zip') {
-            Expand-Archive -Path 'GameBreakTimer_0.2.0.zip' -DestinationPath '_project' -Force
-            $projectRoot = Join-Path (Get-Location) '_project\GameBreakTimer'
-            if (-not (Test-Path (Join-Path $projectRoot 'main.py'))) {
-              throw 'The ZIP does not contain GameBreakTimer/main.py.'
-            }
-            Get-ChildItem -LiteralPath $projectRoot -Force | ForEach-Object {
-              Copy-Item -LiteralPath $_.FullName -Destination (Get-Location).Path -Recurse -Force
-            }
+          $ErrorActionPreference = 'Stop'
+          Set-Location -LiteralPath $env:GAMEBREAK_SOURCE
+
+          $archive = Join-Path $env:GAMEBREAK_SOURCE 'GameBreakTimer_0.2.0.zip'
+          if (-not (Test-Path -LiteralPath $archive)) {
+            throw 'The original 0.2.0 source archive is missing.'
           }
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          architecture: 'x64'
-      
-      - name: Apply visual identity refresh
-        shell: pwsh
-        run: python apply_visual_refresh.py
-
-      - name: Package Game Break Timer 0.3.0 source
-        shell: pwsh
-        run: |
-          Compress-Archive -Path *.py, *.ps1, *.bat, *.vbs, *.txt, *.toml, README.md, assets, tools, sounds -DestinationPath GameBreakTimer-Source.zip -Force
-
-      - name: Upload source snapshot
-        uses: actions/upload-artifact@v4
-        with:
-          name: GameBreakTimer-Source-0.3.0
-          path: GameBreakTimer-Source.zip
-          if-no-files-found: error
-          retention-days: 7
-
-
-      - name: Verify source layout
-        shell: pwsh
-        run: |
-          foreach ($item in @('main.py', 'requirements.txt', 'assets/gamebreak.ico', 'sounds')) {
-            if (-not (Test-Path $item)) { throw "Required project item is missing: $item" }
+          $extract = Join-Path $env:GAMEBREAK_SOURCE '_project'
+          Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+          $projectRoot = Join-Path $extract 'GameBreakTimer'
+          if (-not (Test-Path (Join-Path $projectRoot 'main.py'))) {
+            throw 'The ZIP does not contain GameBreakTimer/main.py.'
           }
 
-      - name: Install dependencies and Nuitka
+          Get-ChildItem -LiteralPath $projectRoot -Force | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $env:GAMEBREAK_SOURCE -Recurse -Force
+          }
+
+      - name: Apply version 0.3.0 visual identity
         shell: pwsh
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
-          python -m pip install 'Nuitka==4.4.4'
+          Set-Location -LiteralPath $env:GAMEBREAK_SOURCE
+          py -3.12 apply_visual_refresh.py
+          if ($LASTEXITCODE -ne 0) { throw 'The 0.3.0 visual refresh could not be applied.' }
 
-      - name: Verify Qt Multimedia
-        run: python -c "from PySide6.QtMultimedia import QSoundEffect; import PySide6; print('PySide6', PySide6.__version__, '- Qt Multimedia OK')"
-
-      - name: Build one-file executable
+      - name: Verify the source and app icon
         shell: pwsh
         run: |
-          python -m nuitka main.py --onefile --enable-plugin=pyside6 --follow-imports --output-dir=deployment --output-filename=GameBreakTimer.exe --windows-console-mode=disable --noinclude-qt-translations --include-data-dir=sounds=sounds --include-data-file=assets/gamebreak.ico=assets/gamebreak.ico --windows-icon-from-ico=assets/gamebreak.ico --include-qt-plugins=sensible,multimedia --msvc=latest --low-memory --jobs=1 --assume-yes-for-downloads
+          Set-Location -LiteralPath $env:GAMEBREAK_SOURCE
+          foreach ($item in @('main.py', 'requirements.txt', 'assets/gamebreak.ico', 'sounds', 'tools/selftest.py')) {
+            if (-not (Test-Path -LiteralPath $item)) { throw "Required project item is missing: $item" }
+          }
 
-      - name: Upload executable
-        uses: actions/upload-artifact@v4
-        with:
-          name: GameBreakTimer-Windows-x64
-          path: deployment/GameBreakTimer.exe
-          if-no-files-found: error
-          retention-days: 14
+          py -3.12 -c "import sys, struct; print(sys.version); assert struct.calcsize('P') == 8, '64-bit Python is required'"
+          if ($LASTEXITCODE -ne 0) { throw 'Python architecture verification failed.' }
+
+      - name: Install Python dependencies and Nuitka
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath $env:GAMEBREAK_SOURCE
+          py -3.12 -m pip install --upgrade pip
+          if ($LASTEXITCODE -ne 0) { throw 'pip upgrade failed.' }
+
+          py -3.12 -m pip install -r requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Application dependency installation failed.' }
+
+          py -3.12 -m pip install 'Nuitka==4.4.4'
+          if ($LASTEXITCODE -ne 0) { throw 'Nuitka installation failed.' }
+
+      - name: Run timer logic self-tests and verify Qt Multimedia
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath $env:GAMEBREAK_SOURCE
+          py -3.12 tools/selftest.py
+          if ($LASTEXITCODE -ne 0) { throw 'Timer logic self-tests failed.' }
+
+          py -3.12 -c "from PySide6.QtMultimedia import QSoundEffect; import PySide6; print('PySide6', PySide6.__version__, '- Qt Multimedia OK')"
+          if ($LASTEXITCODE -ne 0) { throw 'Qt Multimedia verification failed.' }
+
+      - name: Build the one-file Windows executable
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath $env:GAMEBREAK_SOURCE
+          $output = Join-Path $env:GAMEBREAK_SOURCE 'deployment'
+          New-Item -ItemType Directory -Path $output -Force | Out-Null
+
+          py -3.12 -m nuitka main.py --onefile --enable-plugin=pyside6 --follow-imports --output-dir=deployment --output-filename=GameBreakTimer.exe --windows-console-mode=disable --noinclude-qt-translations --include-data-dir=sounds=sounds --include-data-file=assets/gamebreak.ico=assets/gamebreak.ico --windows-icon-from-ico=assets/gamebreak.ico --include-qt-plugins=sensible,multimedia --msvc=latest --low-memory --jobs=1 --assume-yes-for-downloads
+
+          if ($LASTEXITCODE -ne 0) { throw "Nuitka compilation failed with exit code $LASTEXITCODE." }
+
+          $exe = Join-Path $output 'GameBreakTimer.exe'
+          if (-not (Test-Path -LiteralPath $exe)) { throw 'Nuitka finished without producing GameBreakTimer.exe.' }
+          $size = (Get-Item -LiteralPath $exe).Length
+          Write-Output ("BUILD SUCCEEDED: {0:N0} bytes ({1:N2} MB)" -f $size, ($size / 1MB))
+
+      - name: Package the matching 0.3.0 source
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath $env:GAMEBREAK_SOURCE
+          $sourceZip = Join-Path $env:GAMEBREAK_SOURCE 'deployment/GameBreakTimer_0.3.0_Source.zip'
+          $items = @('*.py', '*.ps1', '*.bat', '*.vbs', '*.md', '*.txt', '*.toml', 'assets', 'sounds', 'tools')
+          Compress-Archive -Path $items -DestinationPath $sourceZip -Force
+          if (-not (Test-Path -LiteralPath $sourceZip)) { throw 'The source archive could not be created.' }
+
+      - name: Publish the executable and source as a GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          Set-Location -LiteralPath $env:GAMEBREAK_SOURCE
+          $exe = Join-Path $env:GAMEBREAK_SOURCE 'deployment/GameBreakTimer.exe'
+          $sourceZip = Join-Path $env:GAMEBREAK_SOURCE 'deployment/GameBreakTimer_0.3.0_Source.zip'
+          $tag = 'v0.3.0'
+
+          gh auth setup-git
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub CLI authentication setup failed.' }
+
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $exe $sourceZip --repo $env:GITHUB_REPOSITORY --clobber
+          } else {
+            $notes = Join-Path $env:RUNNER_TEMP 'GameBreakTimer-Release-Notes.md'
+            @(
+              '# Game Break Timer 0.3.0',
+              '',
+              '- New orange stopwatch and turquoise game-controller app icon.',
+              '- The same icon is used by the executable, taskbar/window, and system tray.',
+              '- Updated dark navy, turquoise, and orange interface theme.',
+              '- Timer engine behavior and settings retained from 0.2.0.'
+            ) | Set-Content -LiteralPath $notes -Encoding utf8
+
+            gh release create $tag $exe $sourceZip --repo $env:GITHUB_REPOSITORY --title 'Game Break Timer 0.3.0' --notes-file $notes --target $env:GITHUB_SHA
+          }
+
+          if ($LASTEXITCODE -ne 0) { throw 'Publishing the 0.3.0 release failed.' }
+          Write-Output 'Release v0.3.0 published successfully.'
