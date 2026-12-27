@@ -15,6 +15,20 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Extract project archive when supplied
+        shell: pwsh
+        run: |
+          if (Test-Path 'GameBreakTimer_0.2.0.zip') {
+            Expand-Archive -Path 'GameBreakTimer_0.2.0.zip' -DestinationPath '_project' -Force
+            $projectRoot = Join-Path (Get-Location) '_project\GameBreakTimer'
+            if (-not (Test-Path (Join-Path $projectRoot 'main.py'))) {
+              throw 'The ZIP does not contain GameBreakTimer/main.py.'
+            }
+            Get-ChildItem -LiteralPath $projectRoot -Force | ForEach-Object {
+              Copy-Item -LiteralPath $_.FullName -Destination (Get-Location).Path -Recurse -Force
+            }
+          }
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
