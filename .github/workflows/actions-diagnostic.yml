@@ -5,11 +5,33 @@ on:
     branches: [main]
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   smoke-test:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
-      - name: Confirm Actions can start a job
-        run: echo "GitHub Actions runner started successfully."
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: 'x64'
+
+      - name: Verify Python
+        run: python -c "import sys; print(sys.version)"
+
+      - name: Prepare artifact
+        shell: pwsh
+        run: Set-Content -Path diagnostic.txt -Value "Actions smoke test successful"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Actions-Diagnostic
+          path: diagnostic.txt
+          if-no-files-found: error
+          retention-days: 1
