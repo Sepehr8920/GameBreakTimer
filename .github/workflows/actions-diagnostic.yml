@@ -5,17 +5,24 @@ on:
     branches: [main]
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   smoke-test:
     runs-on: windows-latest
     steps:
-      - name: Confirm Windows runner can start without external actions
+      - name: Check preinstalled tools and token-based API access
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          Write-Output "Windows runner started successfully."
           Write-Output "Python:"
           py -3.12 --version
           Write-Output "Git:"
           git --version
+          Write-Output "GitHub CLI:"
+          gh --version
+          Write-Output "Private repository access:"
+          gh api "repos/$env:GITHUB_REPOSITORY" --jq .full_name
