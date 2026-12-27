@@ -14,29 +14,39 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install dependencies
+          architecture: 'x64'
+
+      - name: Verify source layout
+        shell: pwsh
+        run: |
+          foreach ($item in @('main.py', 'requirements.txt', 'assets/eye.ico', 'sounds')) {
+            if (-not (Test-Path $item)) { throw "Required project item is missing: $item" }
+          }
+
+      - name: Install dependencies and Nuitka
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          if (Test-Path requirements.txt) {
-            python -m pip install -r requirements.txt
-          } else {
-            throw 'requirements.txt is missing.'
-          }
-          python -m pip install pyinstaller
-      - name: Build executable
+          python -m pip install -r requirements.txt
+          python -m pip install 'Nuitka==4.4.3'
+
+      - name: Verify Qt Multimedia
+        run: python -c "from PySide6.QtMultimedia import QSoundEffect; import PySide6; print('PySide6', PySide6.__version__, '- Qt Multimedia OK')"
+
+      - name: Build one-file executable
         shell: pwsh
         run: |
-          if (-not (Test-Path main.py)) { throw 'main.py is missing; update the entry point in this workflow.' }
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name GameBreakTimer --collect-all PySide6 --collect-all shiboken6 main.py
-      - name: Upload EXE
+          python -m nuitka main.py --onefile --enable-plugin=pyside6 --follow-imports --output-dir=deployment --output-filename=GameBreakTimer.exe --windows-console-mode=disable --noinclude-qt-translations --include-data-dir=sounds=sounds --include-data-file=assets/eye.ico=assets/eye.ico --windows-icon-from-ico=assets/eye.ico --include-qt-plugins=sensible,multimedia --msvc=latest --low-memory --jobs=1
+
+      - name: Upload executable
         uses: actions/upload-artifact@v4
         with:
           name: GameBreakTimer-Windows-x64
-          path: dist/GameBreakTimer.exe
+          path: deployment/GameBreakTimer.exe
           if-no-files-found: error
           retention-days: 14
